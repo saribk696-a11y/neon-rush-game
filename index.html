@@ -1,0 +1,601 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NEON RUSH</title>
+
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;800&family=Inter:wght@400;600;700&display=swap');
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(ellipse at top, #18204a, #090c1c 55%, #05060d);
+    color: white;
+    font-family: Inter, sans-serif;
+    display: grid;
+    place-items: center;
+    padding: 18px;
+}
+
+.shell {
+    width: min(960px, 100%);
+    border: 1px solid #39416b;
+    border-radius: 24px;
+    background: #101629;
+    padding: 22px;
+    box-shadow: 0 25px 100px #000a;
+}
+
+.top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 16px;
+}
+
+.brand {
+    font: 800 22px Orbitron;
+    letter-spacing: 3px;
+    color: #54f6ff;
+}
+
+.brand span {
+    color: white;
+}
+
+.stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.stat {
+    background: #0a1022;
+    border: 1px solid #283456;
+    border-radius: 14px;
+    padding: 12px;
+}
+
+.stat small {
+    display: block;
+    color: #8794bd;
+    margin-bottom: 5px;
+}
+
+.stat strong {
+    font: 700 20px Orbitron;
+}
+
+.stage {
+    position: relative;
+    border: 1px solid #3b4772;
+    border-radius: 17px;
+    overflow: hidden;
+    background: #060916;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    touch-action: none;
+}
+
+.overlay {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    text-align: center;
+    padding: 20px;
+    background: #050817c9;
+    backdrop-filter: blur(7px);
+}
+
+.panel {
+    max-width: 440px;
+}
+
+.panel h1 {
+    font: 800 40px Orbitron;
+    margin: 0 0 10px;
+}
+
+.panel p {
+    color: #b7c1e4;
+    line-height: 1.6;
+}
+
+button {
+    font: 700 12px Orbitron;
+    letter-spacing: 1.5px;
+    color: #06101c;
+    background: linear-gradient(100deg, #54f6ff, #9dfff4);
+    border: 0;
+    border-radius: 10px;
+    padding: 14px 23px;
+    cursor: pointer;
+}
+
+.hint {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    color: #8995ba;
+    font-size: 11px;
+    margin-top: 13px;
+}
+
+.mobile {
+    display: none;
+    justify-content: center;
+    gap: 14px;
+    margin-top: 12px;
+}
+
+.mobile button {
+    width: 65px;
+    font-size: 18px;
+}
+
+@media(max-width:600px) {
+    .shell {
+        padding: 13px;
+    }
+
+    .mobile {
+        display: flex;
+    }
+
+    .hint {
+        justify-content: center;
+        flex-wrap: wrap;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<div class="shell">
+
+    <div class="top">
+        <div class="brand">NEON <span>RUSH</span></div>
+        <div>ARCADE SURVIVAL</div>
+    </div>
+
+    <div class="stats">
+        <div class="stat">
+            <small>SCORE</small>
+            <strong id="score">0000</strong>
+        </div>
+
+        <div class="stat">
+            <small>BEST</small>
+            <strong id="best">0000</strong>
+        </div>
+
+        <div class="stat">
+            <small>LEVEL</small>
+            <strong id="level">01</strong>
+        </div>
+    </div>
+
+    <div class="stage">
+
+        <canvas id="game" width="960" height="540"></canvas>
+
+        <div class="overlay" id="overlay">
+            <div class="panel">
+                <h1 id="title">NEON RUSH</h1>
+
+                <p id="message">
+                    Dodge incoming energy orbs.
+                    Collect cyan shards and survive!
+                </p>
+
+                <button id="start">START GAME</button>
+            </div>
+        </div>
+
+    </div>
+
+    <div class="mobile">
+        <button id="left">◀</button>
+        <button id="right">▶</button>
+    </div>
+
+    <div class="hint">
+        <span>MOVE: ← → / A D</span>
+        <span>PAUSE: SPACE</span>
+        <span>COLLECT: ◆</span>
+    </div>
+
+</div>
+
+<script>
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const $ = id => document.getElementById(id);
+
+let running = false;
+let paused = false;
+
+let score = 0;
+let best = Number(localStorage.getItem("neonRushBest") || 0);
+let level = 1;
+
+let frames = 0;
+let spawn = 0;
+
+let keys = {};
+let hazards = [];
+let shards = [];
+let particles = [];
+
+const player = {
+    x: 480,
+    y: 465,
+    r: 15,
+    speed: 7
+};
+
+$("best").textContent = String(best).padStart(4, "0");
+
+function reset() {
+
+    score = 0;
+    level = 1;
+    frames = 0;
+    spawn = 0;
+
+    hazards = [];
+    shards = [];
+    particles = [];
+
+    player.x = 480;
+
+    $("score").textContent = "0000";
+    $("level").textContent = "01";
+}
+
+function start() {
+
+    reset();
+
+    running = true;
+    paused = false;
+
+    $("overlay").style.display = "none";
+
+    requestAnimationFrame(loop);
+}
+
+function end() {
+
+    running = false;
+
+    if (score > best) {
+
+        best = score;
+
+        localStorage.setItem("neonRushBest", best);
+
+        $("best").textContent =
+            String(best).padStart(4, "0");
+    }
+
+    $("title").textContent = "GAME OVER";
+
+    $("message").textContent =
+        `You scored ${score}. Try again!`;
+
+    $("start").textContent = "PLAY AGAIN";
+
+    $("overlay").style.display = "grid";
+}
+
+function circle(x, y, r, color, glow) {
+
+    ctx.save();
+
+    ctx.shadowBlur = glow;
+    ctx.shadowColor = color;
+
+    ctx.fillStyle = color;
+
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+}
+
+function burst(x, y, color) {
+
+    for (let i = 0; i < 12; i++) {
+
+        let a = Math.random() * Math.PI * 2;
+        let s = Math.random() * 4 + 1;
+
+        particles.push({
+            x,
+            y,
+            vx: Math.cos(a) * s,
+            vy: Math.sin(a) * s,
+            life: 30,
+            color
+        });
+    }
+}
+
+function drawBackground() {
+
+    ctx.fillStyle = "#060916";
+    ctx.fillRect(0, 0, 960, 540);
+
+    ctx.strokeStyle = "#172044";
+
+    for (let x = 0; x <= 960; x += 48) {
+
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, 540);
+        ctx.stroke();
+    }
+
+    for (
+        let y = (frames * 1.3) % 48;
+        y <= 540;
+        y += 48
+    ) {
+
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(960, y);
+        ctx.stroke();
+    }
+}
+
+function loop() {
+
+    if (!running) return;
+
+    if (paused) {
+        requestAnimationFrame(loop);
+        return;
+    }
+
+    frames++;
+
+    score++;
+
+    level = 1 + Math.floor(score / 1200);
+
+    $("score").textContent =
+        String(score).padStart(4, "0");
+
+    $("level").textContent =
+        String(level).padStart(2, "0");
+
+    if (keys.ArrowLeft || keys.a || keys.A) {
+        player.x -= player.speed;
+    }
+
+    if (keys.ArrowRight || keys.d || keys.D) {
+        player.x += player.speed;
+    }
+
+    player.x = Math.max(24, Math.min(936, player.x));
+
+    spawn++;
+
+    if (spawn > Math.max(19, 54 - level * 3)) {
+
+        spawn = 0;
+
+        hazards.push({
+
+            x: 35 + Math.random() * 890,
+            y: -25,
+            r: 12 + Math.random() * 9,
+            vy: 2.8 + level * 0.45 + Math.random() * 1.8,
+            vx: (Math.random() - 0.5) * 1.2
+
+        });
+    }
+
+    if (frames % 100 === 0) {
+
+        shards.push({
+
+            x: 35 + Math.random() * 890,
+            y: -20,
+            r: 9,
+            vy: 3.1 + level * 0.25
+
+        });
+    }
+
+    drawBackground();
+
+    for (let h of hazards) {
+
+        h.x += h.vx;
+        h.y += h.vy;
+
+        circle(h.x, h.y, h.r, "#ff4fd8", 22);
+
+        circle(h.x - 3, h.y - 3, 3, "#ffd4f5", 5);
+
+        if (
+            Math.hypot(
+                h.x - player.x,
+                h.y - player.y
+            ) < h.r + player.r - 3
+        ) {
+
+            burst(player.x, player.y, "#ff4fd8");
+
+            end();
+            return;
+        }
+    }
+
+    hazards = hazards.filter(h => h.y < 570);
+
+    for (let s of shards) {
+
+        s.y += s.vy;
+
+        ctx.save();
+
+        ctx.translate(s.x, s.y);
+        ctx.rotate(frames * 0.035);
+
+        ctx.shadowBlur = 22;
+        ctx.shadowColor = "#54f6ff";
+
+        ctx.fillStyle = "#54f6ff";
+
+        ctx.beginPath();
+        ctx.moveTo(0, -s.r);
+        ctx.lineTo(s.r, 0);
+        ctx.lineTo(0, s.r);
+        ctx.lineTo(-s.r, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.restore();
+
+        if (
+            !s.got &&
+            Math.hypot(
+                s.x - player.x,
+                s.y - player.y
+            ) < s.r + player.r
+        ) {
+
+            s.got = true;
+
+            score += 250;
+
+            burst(s.x, s.y, "#54f6ff");
+        }
+    }
+
+    shards = shards.filter(
+        s => s.y < 570 && !s.got
+    );
+
+    for (let p of particles) {
+
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life--;
+
+        ctx.globalAlpha = Math.max(0, p.life / 30);
+
+        circle(p.x, p.y, 2, p.color, 8);
+    }
+
+    ctx.globalAlpha = 1;
+
+    particles = particles.filter(p => p.life > 0);
+
+    ctx.save();
+
+    ctx.translate(player.x, player.y);
+
+    ctx.shadowBlur = 28;
+    ctx.shadowColor = "#54f6ff";
+
+    ctx.fillStyle = "#54f6ff";
+
+    ctx.beginPath();
+    ctx.moveTo(0, -20);
+    ctx.lineTo(15, 13);
+    ctx.lineTo(0, 8);
+    ctx.lineTo(-15, 13);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = "#eaffff";
+
+    ctx.beginPath();
+    ctx.arc(0, -2, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+
+    requestAnimationFrame(loop);
+}
+
+$("start").addEventListener("click", start);
+
+window.addEventListener("keydown", e => {
+
+    keys[e.key] = true;
+
+    if (e.key === " " && running) {
+
+        e.preventDefault();
+
+        paused = !paused;
+
+        if (paused) {
+
+            $("title").textContent = "PAUSED";
+            $("message").textContent = "Your run is waiting.";
+            $("start").textContent = "RESUME";
+
+            $("overlay").style.display = "grid";
+
+        } else {
+
+            $("overlay").style.display = "none";
+
+            requestAnimationFrame(loop);
+        }
+    }
+});
+
+window.addEventListener("keyup", e => {
+    keys[e.key] = false;
+});
+
+function hold(id, key) {
+
+    const b = $(id);
+
+    b.addEventListener("pointerdown", e => {
+        e.preventDefault();
+        keys[key] = true;
+    });
+
+    ["pointerup", "pointerleave", "pointercancel"].forEach(ev => {
+
+        b.addEventListener(ev, () => {
+            keys[key] = false;
+        });
+
+    });
+}
+
+hold("left", "ArrowLeft");
+hold("right", "ArrowRight");
+
+</script>
+
+</body>
+</html>
